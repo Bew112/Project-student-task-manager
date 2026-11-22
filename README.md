@@ -71,15 +71,18 @@ Lần đầu mở phiên bản có đăng nhập, ứng dụng tự bổ sung c�
 Dashboard chỉ đọc số liệu, tối đa 10 tài khoản và 10 bài tập mới nhất. Tài khoản không có quyền admin bị từ chối truy cập `/admin`.
 
 ## Kết nối Cloud Database
-1. Tạo database PostgreSQL miễn phí trên Neon (neon.tech) hoặc Supabase.
-2. Copy connection string, ví dụ `postgresql://user:pass@host/dbname`.
-3. Đặt biến môi trường:
+1. Tạo project PostgreSQL trên [Supabase](https://supabase.com).
+2. Trong Supabase mở **Connect** và copy URI từ **Direct connection** hoặc **Session pooler**.
+3. Sao chép `.env.example` thành `.env`, sau đó thay `DATABASE_URL` bằng URI đã copy:
    ```bash
-   export DATABASE_URL="postgresql://user:pass@host/dbname"
-   export SECRET_KEY="chuoi-bi-mat"
+   cp .env.example .env
+   ```
+4. Trong `.env`, đặt `SECRET_KEY` thành một chuỗi bí mật ngẫu nhiên.
+5. Khởi động app:
+   ```bash
    python app.py
    ```
-Bảng `user` và `task` được tạo tự động ở lần chạy đầu tiên.
+Bảng `user` và `task` được tạo tự động ở lần chạy đầu tiên. App tự yêu cầu SSL cho PostgreSQL và hỗ trợ URI của Supabase/session pooler.
 
 ## Deploy lên cloud (ví dụ Render)
 1. Đẩy code lên GitHub.

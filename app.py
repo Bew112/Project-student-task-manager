@@ -2,10 +2,11 @@ import os
 import calendar
 from datetime import date, datetime, timedelta
 from functools import wraps
-from urllib.parse import urlsplit
+from urllib.parse import quote_plus, urlsplit
 
 import click
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
+from dotenv import load_dotenv
 from flask_login import (
     LoginManager,
     UserMixin,
@@ -19,13 +20,40 @@ from sqlalchemy import func, inspect, text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
+
+# Load local .env; variables already exported by the hosting platform take priority.
+load_dotenv()
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-me")
 
 # Cloud DB: đặt DATABASE_URL trỏ tới PostgreSQL trên cloud (Neon, Supabase, Render, ...).
 # Nếu không đặt, dùng SQLite để chạy thử ở máy local.
-db_url = os.environ.get("DATABASE_URL", "sqlite:///tasks.db")
+db_url = os.environ.get("DATABASE_URL", "")
+database_password = os.environ.get("DATABASE_PASSWORD", "")
+if database_password == "thay-bang-mat-khau-database-supabase":
+    database_password = ""
+if not db_url and database_password:
+    database_host = os.environ.get(
+        "SUPABASE_DATABASE_HOST", "db.myumkixcjtblidcowhys.supabase.co"
+    )
+    db_url = (
+        f"postgresql://postgres:{quote_plus(database_password)}"
+        f"@{database_host}:5432/postgres"
+    )
+if not db_url or db_url.startswith("//"):
+    db_url = "sqlite:///tasks.db"
+if db_url.startswith("sb_"):
+    raise RuntimeError(
+        "DATABASE_URL phải là PostgreSQL connection string "
+        "(postgresql://...), không phải Supabase publishable/secret API key."
+    )
 if db_url.startswith("postgres://"):  # SQLAlchemy cần "postgresql://"
     db_url = db_url.replace("postgres://", "postgresql://", 1)
+if db_url.startswith("postgresql://"):
+    db_url = db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+if db_url.startswith(("postgresql://", "postgresql+psycopg2://")):
+    separator = "&" if "?" in db_url else "?"
+    if "sslmode=" not in db_url:
+        db_url = f"{db_url}{separator}sslmode=require"
 
 app.config["SQLALCHEMY_DATABASE_URI"] = db_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
