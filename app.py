@@ -1,5 +1,6 @@
 import os
 import calendar
+import sqlite3
 from datetime import date, datetime, timedelta
 from functools import wraps
 from urllib.parse import quote_plus, urlsplit
@@ -141,6 +142,65 @@ def make_admin(email):
     user.is_admin = True
     db.session.commit()
     click.echo(f"Đã cấp quyền admin cho {user.email}.")
+
+
+@app.cli.command("migrate-sqlite")
+def migrate_sqlite():
+    """Copy accounts and tasks from the local SQLite database into the cloud database."""
+    sqlite_path = os.path.join(app.root_path, "instance", "tasks.db")
+    if not os.path.exists(sqlite_path):
+        raise click.ClickException(f"Không tìm thấy database cũ: {sqlite_path}")
+    if db_url.startswith("sqlite"):
+        raise click.ClickException("Bạn phải cấu hình DATABASE_URL/Supabase trước khi migration.")
+
+    connection = sqlite3.connect(sqlite_path)
+    connection.row_factory = sqlite3.Row
+    user_id_map = {}
+
+    for row in connection.execute("SELECT * FROM user"):
+        email = row["email"].strip().lower()
+        user = User.query.filter_by(email=email).first()
+        if user is None:
+            existing_id = User.query.filter_by(id=row["id"]).first()
+            user = User(
+                email=email,
+                password_hash=row["password_hash"],
+                is_admin=bool(row["is_admin"]),
+            )
+            if existing_id is None:
+                user.id = row["id"]
+            db.session.add(user)
+            db.session.flush()
+        user_id_map[row["id"]] = user.id
+
+    try:
+        task_rows = connection.execute("SELECT * FROM task").fetchall()
+    except sqlite3.OperationalError:
+        task_rows = []
+
+    for row in task_rows:
+        if Task.query.filter_by(id=row["id"]).first():
+            continue
+        completed_at = row["completed_at"]
+        created_at = row["created_at"]
+        task = Task(
+            id=row["id"],
+            title=row["title"],
+            subject=row["subject"] or "",
+            description=row["description"] or "",
+            due_date=date.fromisoformat(row["due_date"]),
+            done=bool(row["done"]),
+            completed_at=datetime.fromisoformat(completed_at) if completed_at else None,
+            created_at=datetime.fromisoformat(created_at) if created_at else datetime.utcnow(),
+            user_id=user_id_map.get(row["user_id"]),
+        )
+        db.session.add(task)
+
+    connection.close()
+    db.session.commit()
+    click.echo(
+        f"Migrated {len(user_id_map)} accounts and {len(task_rows)} tasks."
+    )
 
 
 def admin_required(view):
